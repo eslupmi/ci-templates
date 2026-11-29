@@ -138,7 +138,7 @@ Env:
 
 ### `_migration.yml`
 
-Runs on the CI runner, no servers involved. Checks out `tests/fixtures/migrations` of `eslupmi/impulse` (from `fixtures-ref`, or the caller commit; if there are no fixtures there, from `fixtures-fallback-ref`). Every `<release>/<messenger>/` directory there is a snapshot of `DATA_PATH` written by IMPulse `<release>`. For each snapshot with `ghcr.io/eslupmi/impulse:<branch>` and `messenger.type: none`:
+Runs on the CI runner, no servers involved. Checks out `migrations` of `eslupmi/tests` (`tests-ref`). Every `<release>/<messenger>/` directory there is a snapshot of `DATA_PATH` written by IMPulse `<release>`. For each snapshot with `ghcr.io/eslupmi/impulse:<branch>` and `messenger.type: none`:
 
 1. starts IMPulse on a copy of the snapshot and waits for `/readyz` (upgrade on startup), then stops it
 2. prints the original vs upgrade diff
@@ -148,16 +148,19 @@ Runs on the CI runner, no servers involved. Checks out `tests/fixtures/migration
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `branch` | string | required | Image tag to check |
-| `fixtures-ref` | string | `''` | `eslupmi/impulse` ref with fixtures, caller commit when empty |
-| `fixtures-fallback-ref` | string | `develop` | Ref used when `fixtures-ref` has no fixtures |
+| `tests-ref` | string | `develop` | `eslupmi/tests` ref with fixtures |
 | `deploy-path` | string | `''` | Deprecated, not used |
+
+| Secret | Description |
+|--------|-------------|
+| `ESLUPMI_TESTS_REPO_TOKEN_READ` | Read token for `eslupmi/tests` |
 
 Env:
 
 | Name | Value |
 |------|-------|
 | `IMPULSE_IMAGE` | `ghcr.io/eslupmi/impulse:${{ inputs.branch }}` |
-| `FIXTURES_DIR` | `impulse/tests/fixtures/migrations` |
+| `FIXTURES_DIR` | `tests/migrations` |
 | `YELLOW` | `\033[33m` |
 | `RESET` | `\033[0m` |
 

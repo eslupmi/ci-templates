@@ -10,21 +10,21 @@ on:
         description: IMPulse image tag to check
         required: true
         type: string
-      fixtures-ref:
-        description: eslupmi/impulse ref with tests/fixtures/migrations (default is the caller commit, falls back to develop)
-        type: string
-        default: ''
-      fixtures-fallback-ref:
+      tests-ref:
+        description: eslupmi/tests ref with migrations fixtures
         type: string
         default: develop
       deploy-path:
         description: Deprecated, not used
         type: string
         default: ''
+    secrets:
+      ESLUPMI_TESTS_REPO_TOKEN_READ:
+        required: true
 
 env:
   IMPULSE_IMAGE: ghcr.io/eslupmi/impulse:${{ inputs.branch }}
-  FIXTURES_DIR: impulse/tests/fixtures/migrations
+  FIXTURES_DIR: tests/migrations
   YELLOW: '\033[33m'
   RESET: '\033[0m'
 
@@ -37,20 +37,11 @@ jobs:
       - name: Checkout fixtures
         uses: actions/checkout@v5
         with:
-          repository: eslupmi/impulse
-          ref: ${{ inputs.fixtures-ref || github.sha }}
-          path: impulse
-          sparse-checkout: tests/fixtures/migrations
-          persist-credentials: false
-
-      - name: Checkout fixtures from ${{ inputs.fixtures-fallback-ref }}
-        if: hashFiles('impulse/tests/fixtures/migrations/**') == ''
-        uses: actions/checkout@v5
-        with:
-          repository: eslupmi/impulse
-          ref: ${{ inputs.fixtures-fallback-ref }}
-          path: impulse
-          sparse-checkout: tests/fixtures/migrations
+          repository: eslupmi/tests
+          ref: ${{ inputs.tests-ref }}
+          token: ${{ secrets.ESLUPMI_TESTS_REPO_TOKEN_READ }}
+          path: tests
+          sparse-checkout: migrations
           persist-credentials: false
 
       - name: Pull image
