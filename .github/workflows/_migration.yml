@@ -7,180 +7,145 @@ on:
         type: string
         default: blacksmith-4vcpu-ubuntu-2204
       branch:
+        description: IMPulse image tag to check
         required: true
         type: string
+      tests-ref:
+        description: eslupmi/tests ref with migrations fixtures
+        type: string
+        default: develop
       deploy-path:
-        required: true
+        description: Deprecated, not used
         type: string
+        default: ''
     secrets:
-      HOST:
-        required: true
-      PORT:
-        required: true
-      USER:
-        required: true
-      SSH_KEY:
+      ESLUPMI_TESTS_REPO_TOKEN_READ:
         required: true
 
 env:
-  MESSENGERS: slack mattermost telegram
+  IMPULSE_IMAGE: ghcr.io/eslupmi/impulse:${{ inputs.branch }}
+  FIXTURES_DIR: tests/migrations
   YELLOW: '\033[33m'
   RESET: '\033[0m'
 
 jobs:
   testing-migration:
     runs-on: ${{ inputs.runs-on }}
+    permissions:
+      contents: read
     steps:
-      - name: Get latest release
-        id: latest
+      - name: Checkout fixtures
+        uses: actions/checkout@v5
+        with:
+          repository: eslupmi/tests
+          ref: ${{ inputs.tests-ref }}
+          token: ${{ secrets.ESLUPMI_TESTS_REPO_TOKEN_READ }}
+          path: tests
+          sparse-checkout: migrations
+          persist-credentials: false
+
+      - name: Pull image
+        run: docker pull "$IMPULSE_IMAGE"
+
+      - name: Check migrations
         run: |
-          echo "tag=$(curl -sSf -H "Accept: application/json" "https://api.github.com/repos/${{ github.repository }}/releases/latest" | grep -m1 '"tag_name"' | cut -d'"' -f4)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          ROOT="$RUNNER_TEMP/migration"
+          rm -rf "$ROOT"
+          mkdir -p "$ROOT/config"
+          printf 'messenger:\n  type: none\n' > "$ROOT/config/impulse.yml"
 
-      - name: Backup incidents migration
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          DEPLOY_PATH: ${{ inputs.deploy-path }}
-          MESSENGERS: ${{ env.MESSENGERS }}
-        with:
-          host: ${{ secrets.HOST }}
-          port: ${{ secrets.PORT }}
-          username: ${{ secrets.USER }}
-          key: ${{ secrets.SSH_KEY }}
-          envs: DEPLOY_PATH,MESSENGERS
-          command_timeout: 15m
-          script_stop: true
-          script: |
-            set -euo pipefail
-            ROOT=/tmp/impulse-migration
-            rm -rf "$ROOT"
-            mkdir -p "$ROOT"
-            cp -a "$DEPLOY_PATH/docker-compose.yml" "$ROOT/docker-compose.yml"
-            for messenger in $MESSENGERS; do
-              mkdir -p "$ROOT/$messenger"
-              cp -a "$DEPLOY_PATH/$messenger/data/incidents" "$ROOT/$messenger/0_original"
-            done
+          shopt -s nullglob
+          snapshots=("$FIXTURES_DIR"/*/)
+          if [ ${#snapshots[@]} -eq 0 ]; then
+            echo "::error::No fixtures in $FIXTURES_DIR"
+            exit 1
+          fi
 
-      - name: Update incidents migration
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          BRANCH: ${{ inputs.branch }}
-          DEPLOY_PATH: ${{ inputs.deploy-path }}
-          LATEST_RELEASE: ${{ steps.latest.outputs.tag }}
-          MESSENGERS: ${{ env.MESSENGERS }}
-          YELLOW: ${{ env.YELLOW }}
-          RESET: ${{ env.RESET }}
-        with:
-          host: ${{ secrets.HOST }}
-          port: ${{ secrets.PORT }}
-          username: ${{ secrets.USER }}
-          key: ${{ secrets.SSH_KEY }}
-          envs: BRANCH,DEPLOY_PATH,LATEST_RELEASE,MESSENGERS,YELLOW,RESET
-          command_timeout: 45m
-          script_stop: true
-          script: |
-            set -euo pipefail
-            ROOT=/tmp/impulse-migration
-            sed -i "s|ghcr.io/eslupmi/impulse:[^ ]*|ghcr.io/eslupmi/impulse:${BRANCH}|" "$DEPLOY_PATH/docker-compose.yml"
-            cd "$DEPLOY_PATH"
-            docker compose pull
-            printf "${YELLOW}%s${RESET}\n" "::group::migration update"
-            echo "::group::migration update"
-            docker compose up -d
-            sleep 30s
-            docker compose stop
-            printf "${YELLOW}%s${RESET}\n" "::endgroup::"
-            echo "::endgroup::"
-            for messenger in $MESSENGERS; do
-              cp -a "$DEPLOY_PATH/$messenger/data/incidents" "$ROOT/$messenger/1_upgrade"
+          run_impulse() {
+            docker run --rm -v "$1:/data" -v "$ROOT/config:/config" -e CORS_ALLOWED_ORIGINS=http://localhost "$IMPULSE_IMAGE" "${@:2}"
+          }
+
+          upgrade() {
+            local data="$1" cid ready=0
+            cid=$(docker run -d -v "$data:/data" -v "$ROOT/config:/config" -e CORS_ALLOWED_ORIGINS=http://localhost "$IMPULSE_IMAGE")
+            for _ in $(seq 120); do
+              if [ "$(docker inspect -f '{{.State.Running}}' "$cid")" != "true" ]; then
+                break
+              fi
+              if docker exec "$cid" python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/readyz', timeout=2)" >/dev/null 2>&1; then
+                ready=1
+                break
+              fi
+              sleep 1
             done
-            for messenger in $MESSENGERS; do
-              printf "${YELLOW}%s${RESET}\n" "::group::migration downgrade: $messenger"
-              echo "::group::migration downgrade: $messenger"
-              docker compose run --rm --no-deps impulse-"$messenger" python -m main --downgrade "$LATEST_RELEASE"
-              cp -a "$DEPLOY_PATH/$messenger/data/incidents" "$ROOT/$messenger/2_downgrade"
+            docker stop -t 30 "$cid" >/dev/null || true
+            docker logs "$cid" 2>&1 | grep -v 'messenger_type mismatch' || true
+            docker rm -f "$cid" >/dev/null
+            [ "$ready" -eq 1 ]
+          }
+
+          failed=()
+          for snapshot in "${snapshots[@]}"; do
+            release=$(basename "$snapshot")
+            for messenger_dir in "$snapshot"*/; do
+              messenger=$(basename "$messenger_dir")
+              name="$release/$messenger"
+              work="$ROOT/$release/$messenger"
+              mkdir -p "$work"
+              cp -a "$messenger_dir" "$work/0_original"
+              cp -a "$messenger_dir" "$work/data"
+
+              printf "${YELLOW}%s${RESET}\n" "::group::$name: upgrade"
+              echo "::group::$name: upgrade"
+              upgrade_ok=1
+              upgrade "$work/data" || upgrade_ok=0
               printf "${YELLOW}%s${RESET}\n" "::endgroup::"
               echo "::endgroup::"
-            done
+              if [ "$upgrade_ok" -eq 0 ]; then
+                echo "::error::$name: IMPulse did not become ready on the fixtures"
+                failed+=("$name: upgrade")
+                continue
+              fi
+              cp -a "$work/data" "$work/1_upgrade"
 
-      - name: Compare incidents migration
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          DEPLOY_PATH: ${{ inputs.deploy-path }}
-          MESSENGERS: ${{ env.MESSENGERS }}
-          YELLOW: ${{ env.YELLOW }}
-          RESET: ${{ env.RESET }}
-        with:
-          host: ${{ secrets.HOST }}
-          port: ${{ secrets.PORT }}
-          username: ${{ secrets.USER }}
-          key: ${{ secrets.SSH_KEY }}
-          envs: DEPLOY_PATH,MESSENGERS,YELLOW,RESET
-          command_timeout: 15m
-          script_stop: true
-          script: |
-            set -euo pipefail
-            ROOT=/tmp/impulse-migration
-            for messenger in $MESSENGERS; do
-              printf "${YELLOW}%s${RESET}\n" "::group::migration compare downgrade: $messenger"
-              echo "::group::migration compare downgrade: $messenger"
-              diff --color=always -ru "$ROOT/$messenger/0_original" "$ROOT/$messenger/2_downgrade"
+              printf "${YELLOW}%s${RESET}\n" "::group::$name: compare original and upgrade"
+              echo "::group::$name: compare original and upgrade"
+              diff --color=always -ru "$work/0_original/incidents" "$work/1_upgrade/incidents" || true
               printf "${YELLOW}%s${RESET}\n" "::endgroup::"
               echo "::endgroup::"
-            done
 
-      - name: Restore impulse prod
-        if: always()
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          DEPLOY_PATH: ${{ inputs.deploy-path }}
-          MESSENGERS: ${{ env.MESSENGERS }}
-        with:
-          host: ${{ secrets.HOST }}
-          port: ${{ secrets.PORT }}
-          username: ${{ secrets.USER }}
-          key: ${{ secrets.SSH_KEY }}
-          envs: DEPLOY_PATH,MESSENGERS
-          command_timeout: 15m
-          script: |
-            set -euo pipefail
-            ROOT=/tmp/impulse-migration
-            cd "$DEPLOY_PATH"
-            docker compose stop || true
-            for messenger in $MESSENGERS; do
-              ORIG="$ROOT/$messenger/0_original"
-              if [ -d "$ORIG" ]; then
-                rm -rf "$DEPLOY_PATH/$messenger/data/incidents"
-                cp -a "$ORIG" "$DEPLOY_PATH/$messenger/data/incidents"
+              printf "${YELLOW}%s${RESET}\n" "::group::$name: downgrade to $release"
+              echo "::group::$name: downgrade to $release"
+              downgrade_ok=1
+              run_impulse "$work/data" python -m main --downgrade "$release" || downgrade_ok=0
+              printf "${YELLOW}%s${RESET}\n" "::endgroup::"
+              echo "::endgroup::"
+              if [ "$downgrade_ok" -eq 0 ]; then
+                echo "::error::$name: --downgrade $release failed"
+                failed+=("$name: downgrade")
+                continue
+              fi
+              cp -a "$work/data" "$work/2_downgrade"
+
+              printf "${YELLOW}%s${RESET}\n" "::group::$name: compare original and downgrade"
+              echo "::group::$name: compare original and downgrade"
+              compare_ok=1
+              for dir in incidents maintenance; do
+                if [ -d "$work/0_original/$dir" ]; then
+                  diff --color=always -ru "$work/0_original/$dir" "$work/2_downgrade/$dir" || compare_ok=0
+                fi
+              done
+              printf "${YELLOW}%s${RESET}\n" "::endgroup::"
+              echo "::endgroup::"
+              if [ "$compare_ok" -eq 0 ]; then
+                echo "::error::$name: data after upgrade and downgrade differs from the original"
+                failed+=("$name: compare")
               fi
             done
-            if [ -f "$ROOT/docker-compose.yml" ]; then
-              cp -a "$ROOT/docker-compose.yml" "$DEPLOY_PATH/docker-compose.yml"
-            fi
-            docker compose up -d
+          done
 
-      - name: Compare incidents migration (final upgrade)
-        if: always()
-        uses: appleboy/ssh-action@v1.0.3
-        env:
-          DEPLOY_PATH: ${{ inputs.deploy-path }}
-          MESSENGERS: ${{ env.MESSENGERS }}
-          YELLOW: ${{ env.YELLOW }}
-          RESET: ${{ env.RESET }}
-        with:
-          host: ${{ secrets.HOST }}
-          port: ${{ secrets.PORT }}
-          username: ${{ secrets.USER }}
-          key: ${{ secrets.SSH_KEY }}
-          envs: DEPLOY_PATH,MESSENGERS,YELLOW,RESET
-          command_timeout: 15m
-          script_stop: true
-          script: |
-            set -euo pipefail
-            ROOT=/tmp/impulse-migration
-            for messenger in $MESSENGERS; do
-              printf "${YELLOW}%s${RESET}\n" "::group::migration compare original and upgrade for $messenger"
-              echo "::group::migration compare original and upgrade for $messenger"
-              diff --color=always -ru "$ROOT/$messenger/0_original" "$ROOT/$messenger/1_upgrade" || true
-              printf "${YELLOW}%s${RESET}\n" "::endgroup::"
-              echo "::endgroup::"
-            done
+          if [ ${#failed[@]} -gt 0 ]; then
+            printf 'Failed: %s\n' "${failed[@]}"
+            exit 1
+          fi
