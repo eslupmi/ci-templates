@@ -64,7 +64,7 @@ jobs:
 
           versions=()
           if [ -f "$FIXTURES_DIR/versions" ]; then
-            mapfile -t versions < <(grep -Ev '^[[:space:]]*(#|$)' "$FIXTURES_DIR/versions" | tr -d '[:space:]')
+            mapfile -t versions < <(grep -Ev '^[[:space:]]*(#|$)' "$FIXTURES_DIR/versions" | sed 's/[[:space:]]//g')
           fi
 
           group() {
