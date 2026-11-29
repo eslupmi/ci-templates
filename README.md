@@ -145,6 +145,13 @@ Runs on the CI runner, no servers involved. Checks out `migrations` of `eslupmi/
 3. runs `python -m main --downgrade <release>`
 4. diffs `incidents` and `maintenance` of the original vs downgrade, fails on difference
 
+Then, for every release `<version>` in `migrations/versions` older than `<release>`, on another copy of the snapshot:
+
+1. runs `python -m main --downgrade <version>`
+2. starts IMPulse and waits for `/readyz` (upgrade on startup), then stops it
+3. runs `python -m main --downgrade <release>`
+4. compares `incidents` and `maintenance` with the original, fails on difference. `*.yml` files are compared as parsed YAML: a migration rewrites them and changes line wrapping
+
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `branch` | string | required | Image tag to check |
