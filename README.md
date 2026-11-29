@@ -22,7 +22,7 @@ Templates run in the context of the caller: `actions/checkout`, `github.reposito
 | [`_autotests.yml`](#_autotestsyml) | Fan out autotests by messenger | — (uses `_external_tests_suite.yml` default) |
 | [`_test_suites.yml`](#_test_suitesyml) | Fan out response, system, provider, browser | — (uses `_external_tests_suite.yml` default) |
 | [`_external_tests_suite.yml`](#_external_tests_suiteyml) | Run one suite from `eslupmi/tests` | `blacksmith-4vcpu-ubuntu-2204` |
-| [`_migration.yml`](#_migrationyml) | Check incidents upgrade/downgrade migration on a server | `blacksmith-4vcpu-ubuntu-2204` |
+| [`_migration.yml`](#_migrationyml) | Check incidents upgrade/downgrade migration on stored fixtures | `blacksmith-4vcpu-ubuntu-2204` |
 | [`_deploy.yml`](#_deployyml) | Deploy via docker compose over SSH | `ubuntu-24.04` |
 | [`_notify.yml`](#_notifyyml) | Send release notes to Telegram | `ubuntu-24.04` |
 
@@ -138,30 +138,28 @@ Env:
 
 ### `_migration.yml`
 
-On the target server: backs up `docker-compose.yml` and `<messenger>/data/incidents`, switches the image to `ghcr.io/eslupmi/impulse:<branch>`, starts it (upgrade), downgrades to the latest GitHub release of the caller repository via `python -m main --downgrade`, diffs original vs downgrade (fails on difference), restores the original state and prints original vs upgrade diff. Snapshots are stored in `/tmp/impulse-migration`.
+Runs on the CI runner, no servers involved. Checks out `tests/fixtures/migrations` of `eslupmi/impulse` (from `fixtures-ref`, or the caller commit; if there are no fixtures there, from `fixtures-fallback-ref`). Every `<release>/<messenger>/` directory there is a snapshot of `DATA_PATH` written by IMPulse `<release>`. For each snapshot with `ghcr.io/eslupmi/impulse:<branch>` and `messenger.type: none`:
+
+1. starts IMPulse on a copy of the snapshot and waits for `/readyz` (upgrade on startup), then stops it
+2. prints the original vs upgrade diff
+3. runs `python -m main --downgrade <release>`
+4. diffs `incidents` and `maintenance` of the original vs downgrade, fails on difference
 
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
-| `branch` | string | required | Image tag to migrate to |
-| `deploy-path` | string | required | Directory with `docker-compose.yml` on the server |
-
-| Secret | Description |
-|--------|-------------|
-| `HOST` | SSH host |
-| `PORT` | SSH port |
-| `USER` | SSH user |
-| `SSH_KEY` | SSH private key |
+| `branch` | string | required | Image tag to check |
+| `fixtures-ref` | string | `''` | `eslupmi/impulse` ref with fixtures, caller commit when empty |
+| `fixtures-fallback-ref` | string | `develop` | Ref used when `fixtures-ref` has no fixtures |
+| `deploy-path` | string | `''` | Deprecated, not used |
 
 Env:
 
 | Name | Value |
 |------|-------|
-| `MESSENGERS` | `slack mattermost telegram` |
+| `IMPULSE_IMAGE` | `ghcr.io/eslupmi/impulse:${{ inputs.branch }}` |
+| `FIXTURES_DIR` | `impulse/tests/fixtures/migrations` |
 | `YELLOW` | `\033[33m` |
 | `RESET` | `\033[0m` |
-| `BRANCH` | `${{ inputs.branch }}` |
-| `DEPLOY_PATH` | `${{ inputs.deploy-path }}` |
-| `LATEST_RELEASE` | Latest release tag of `github.repository` |
 
 ### `_deploy.yml`
 
