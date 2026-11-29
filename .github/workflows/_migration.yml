@@ -56,11 +56,26 @@ jobs:
           printf 'messenger:\n  type: none\n' > "$ROOT/config/impulse.yml"
 
           shopt -s nullglob
-          snapshots=("$FIXTURES_DIR"/*/)
+          snapshots=("$FIXTURES_DIR"/v*/)
           if [ ${#snapshots[@]} -eq 0 ]; then
             echo "::error::No fixtures in $FIXTURES_DIR"
             exit 1
           fi
+
+          versions=()
+          if [ -f "$FIXTURES_DIR/versions" ]; then
+            mapfile -t versions < <(grep -Ev '^[[:space:]]*(#|$)' "$FIXTURES_DIR/versions" | tr -d '[:space:]')
+          fi
+
+          group() {
+            printf "${YELLOW}%s${RESET}\n" "::group::$1"
+            echo "::group::$1"
+          }
+
+          endgroup() {
+            printf "${YELLOW}%s${RESET}\n" "::endgroup::"
+            echo "::endgroup::"
+          }
 
           run_impulse() {
             docker run --rm -v "$1:/data" -v "$ROOT/config:/config" -e CORS_ALLOWED_ORIGINS=http://localhost "$IMPULSE_IMAGE" "${@:2}"
@@ -85,6 +100,39 @@ jobs:
             [ "$ready" -eq 1 ]
           }
 
+          compare_parsed() {
+            docker run --rm -v "$1:/expected:ro" -v "$2:/actual:ro" "$IMPULSE_IMAGE" python -c '
+          import difflib, os, sys, yaml
+          failed = False
+          for kind in ("incidents", "maintenance"):
+              expected_dir, actual_dir = f"/expected/{kind}", f"/actual/{kind}"
+              if not os.path.isdir(expected_dir):
+                  continue
+              expected = set(os.listdir(expected_dir))
+              actual = set(os.listdir(actual_dir)) if os.path.isdir(actual_dir) else set()
+              for name in sorted(expected - actual):
+                  print(f"{kind}/{name}: missing in result")
+                  failed = True
+              for name in sorted(actual - expected):
+                  print(f"{kind}/{name}: not in original")
+                  failed = True
+              for name in sorted(expected & actual):
+                  with open(f"{expected_dir}/{name}", "rb") as f:
+                      a = f.read()
+                  with open(f"{actual_dir}/{name}", "rb") as f:
+                      b = f.read()
+                  if name.endswith(".yml"):
+                      a = yaml.safe_dump(yaml.safe_load(a), sort_keys=True, width=1000).encode()
+                      b = yaml.safe_dump(yaml.safe_load(b), sort_keys=True, width=1000).encode()
+                  if a != b:
+                      failed = True
+                      sys.stdout.writelines(difflib.unified_diff(
+                          a.decode().splitlines(True), b.decode().splitlines(True),
+                          f"original/{kind}/{name}", f"result/{kind}/{name}"))
+          sys.exit(1 if failed else 0)
+          '
+          }
+
           failed=()
           for snapshot in "${snapshots[@]}"; do
             release=$(basename "$snapshot")
@@ -96,52 +144,92 @@ jobs:
               cp -a "$messenger_dir" "$work/0_original"
               cp -a "$messenger_dir" "$work/data"
 
-              printf "${YELLOW}%s${RESET}\n" "::group::$name: upgrade"
-              echo "::group::$name: upgrade"
+              group "$name: upgrade"
               upgrade_ok=1
               upgrade "$work/data" || upgrade_ok=0
-              printf "${YELLOW}%s${RESET}\n" "::endgroup::"
-              echo "::endgroup::"
+              endgroup
               if [ "$upgrade_ok" -eq 0 ]; then
                 echo "::error::$name: IMPulse did not become ready on the fixtures"
                 failed+=("$name: upgrade")
-                continue
+              else
+                cp -a "$work/data" "$work/1_upgrade"
+
+                group "$name: compare original and upgrade"
+                diff --color=always -ru "$work/0_original/incidents" "$work/1_upgrade/incidents" || true
+                endgroup
+
+                group "$name: downgrade to $release"
+                downgrade_ok=1
+                run_impulse "$work/data" python -m main --downgrade "$release" || downgrade_ok=0
+                endgroup
+                if [ "$downgrade_ok" -eq 0 ]; then
+                  echo "::error::$name: --downgrade $release failed"
+                  failed+=("$name: downgrade")
+                else
+                  cp -a "$work/data" "$work/2_downgrade"
+
+                  group "$name: compare original and downgrade"
+                  compare_ok=1
+                  for dir in incidents maintenance; do
+                    if [ -d "$work/0_original/$dir" ]; then
+                      diff --color=always -ru "$work/0_original/$dir" "$work/2_downgrade/$dir" || compare_ok=0
+                    fi
+                  done
+                  endgroup
+                  if [ "$compare_ok" -eq 0 ]; then
+                    echo "::error::$name: data after upgrade and downgrade differs from the original"
+                    failed+=("$name: compare")
+                  fi
+                fi
               fi
-              cp -a "$work/data" "$work/1_upgrade"
 
-              printf "${YELLOW}%s${RESET}\n" "::group::$name: compare original and upgrade"
-              echo "::group::$name: compare original and upgrade"
-              diff --color=always -ru "$work/0_original/incidents" "$work/1_upgrade/incidents" || true
-              printf "${YELLOW}%s${RESET}\n" "::endgroup::"
-              echo "::endgroup::"
+              for version in "${versions[@]}"; do
+                if [ "$version" = "$release" ] || [ "$(printf '%s\n%s\n' "$version" "$release" | sort -V | head -1)" != "$version" ]; then
+                  continue
+                fi
+                via="$name via $version"
+                data="$work/via_$version"
+                cp -a "$messenger_dir" "$data"
 
-              printf "${YELLOW}%s${RESET}\n" "::group::$name: downgrade to $release"
-              echo "::group::$name: downgrade to $release"
-              downgrade_ok=1
-              run_impulse "$work/data" python -m main --downgrade "$release" || downgrade_ok=0
-              printf "${YELLOW}%s${RESET}\n" "::endgroup::"
-              echo "::endgroup::"
-              if [ "$downgrade_ok" -eq 0 ]; then
-                echo "::error::$name: --downgrade $release failed"
-                failed+=("$name: downgrade")
-                continue
-              fi
-              cp -a "$work/data" "$work/2_downgrade"
+                group "$via: downgrade to $version"
+                step_ok=1
+                run_impulse "$data" python -m main --downgrade "$version" || step_ok=0
+                endgroup
+                if [ "$step_ok" -eq 0 ]; then
+                  echo "::error::$via: --downgrade $version failed"
+                  failed+=("$via: downgrade to $version")
+                  continue
+                fi
 
-              printf "${YELLOW}%s${RESET}\n" "::group::$name: compare original and downgrade"
-              echo "::group::$name: compare original and downgrade"
-              compare_ok=1
-              for dir in incidents maintenance; do
-                if [ -d "$work/0_original/$dir" ]; then
-                  diff --color=always -ru "$work/0_original/$dir" "$work/2_downgrade/$dir" || compare_ok=0
+                group "$via: upgrade"
+                step_ok=1
+                upgrade "$data" || step_ok=0
+                endgroup
+                if [ "$step_ok" -eq 0 ]; then
+                  echo "::error::$via: IMPulse did not become ready on data downgraded to $version"
+                  failed+=("$via: upgrade")
+                  continue
+                fi
+
+                group "$via: downgrade to $release"
+                step_ok=1
+                run_impulse "$data" python -m main --downgrade "$release" || step_ok=0
+                endgroup
+                if [ "$step_ok" -eq 0 ]; then
+                  echo "::error::$via: --downgrade $release failed"
+                  failed+=("$via: downgrade to $release")
+                  continue
+                fi
+
+                group "$via: compare original and result"
+                step_ok=1
+                compare_parsed "$work/0_original" "$data" || step_ok=0
+                endgroup
+                if [ "$step_ok" -eq 0 ]; then
+                  echo "::error::$via: data after the pass through $version differs from the original"
+                  failed+=("$via: compare")
                 fi
               done
-              printf "${YELLOW}%s${RESET}\n" "::endgroup::"
-              echo "::endgroup::"
-              if [ "$compare_ok" -eq 0 ]; then
-                echo "::error::$name: data after upgrade and downgrade differs from the original"
-                failed+=("$name: compare")
-              fi
             done
           done
 
