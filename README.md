@@ -181,7 +181,7 @@ Over SSH in `deploy-path`: `docker compose pull`, runs `python -m main --check` 
 
 ### `_notify.yml`
 
-Takes the `## <tag>` section from `CHANGELOG.md` of the caller repository, converts it to Telegram MarkdownV2 (truncated to 4096 chars) and sends it with a link to the GitHub release. Intended for tag pushes.
+Takes the `## <tag>` section from `CHANGELOG.md` of the caller repository (the header may have a suffix, e.g. `## v1.2.0 — 2026-12-03`), converts it to Telegram MarkdownV2 (`###` headers become bold, truncated to 4096 chars) and sends it with a link to the GitHub release. Intended for tag pushes.
 
 | Secret | Description |
 |--------|-------------|

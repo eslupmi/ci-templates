@@ -26,14 +26,14 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           BODY=$(awk -v tag="$TAG" '
-            /^## / { if (found) exit; if ($0 == "## " tag) found=1; next }
+            /^## / { if (found) exit; if ($0 == "## " tag || index($0, "## " tag " ") == 1) found=1; next }
             found { print }
           ' CHANGELOG.md)
           [ -n "$BODY" ] || { echo "Changelog not found for $TAG"; exit 1; }
           export BODY
           MESSAGE=$(python3 <<'PY'
           import os, re
-          tag, body, repo = os.environ["TAG"], os.environ["BODY"], os.environ["REPO"]
+          tag, body, repo = os.environ["TAG"], os.environ["BODY"].strip(), os.environ["REPO"]
           link = r"\[((?:[^[\]]|\[[^\]]*\])+)\]\(([^)]+)\)"
           fmt = re.compile(rf"`[^`]+`|\*\*[^*]+\*\*|{link}")
 
@@ -62,8 +62,13 @@ jobs:
               out.append(esc(s[last:]))
               return "".join(out)
 
+          def convert_line(line):
+              h = re.match(r"^#{3,}\s+(.*)$", line)
+              return f"*{esc(h.group(1))}*" if h else convert(line)
+
+          text = "\n".join(convert_line(line) for line in body.split("\n"))
           url = f"https://github.com/{repo}/releases/tag/{tag}"
-          print(f"*[{esc('IMPulse ' + tag)}]({esc_url(url)})*\n\n{convert(body)}", end="")
+          print(f"*[{esc('IMPulse ' + tag)}]({esc_url(url)})*\n\n{text}", end="")
           PY
           )
           [ ${#MESSAGE} -le 4096 ] || MESSAGE="${MESSAGE:0:4090}..."

@@ -1,5 +1,10 @@
 # Changelog
 
+## v1.2
+- `_notify.yml`: `###` section headers in `CHANGELOG.md` are sent as bold text instead of literal `###`
+- `_notify.yml`: finds `## <tag>` headers with a suffix, e.g. a release date
+- `_notify.yml`: strips blank lines around the release section
+
 ## v1.1
 - `_migration.yml` runs on the CI runner instead of a server: starts the image under test on fixtures from [eslupmi/tests](https://github.com/eslupmi/tests) `migrations/` (upgrade on startup), runs `--downgrade <release>` and diffs the result with the fixtures
 - `_migration.yml`: new `tests-ref` input (default `develop`) and required `ESLUPMI_TESTS_REPO_TOKEN_READ` secret
