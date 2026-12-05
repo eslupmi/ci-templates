@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.3
+- `_notify.yml`: `_italic_` text in `CHANGELOG.md` is sent as italic instead of literal `_italic_`; `_` inside words and code stays as is
+
 ## v1.2
 - `_notify.yml`: `###` section headers in `CHANGELOG.md` are sent as bold text instead of literal `###`
 - `_notify.yml`: finds `## <tag>` headers with a suffix, e.g. a release date
