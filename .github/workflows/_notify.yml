@@ -35,7 +35,8 @@ jobs:
           import os, re
           tag, body, repo = os.environ["TAG"], os.environ["BODY"].strip(), os.environ["REPO"]
           link = r"\[((?:[^[\]]|\[[^\]]*\])+)\]\(([^)]+)\)"
-          fmt = re.compile(rf"`[^`]+`|\*\*[^*]+\*\*|{link}")
+          italic = r"(?<![\w\\])_[^_\n]+_(?!\w)"
+          fmt = re.compile(rf"`[^`]+`|\*\*[^*]+\*\*|{italic}|{link}")
 
           def esc(s):
               return re.sub(r"([_*\[\]()~`>#+\-=|{}.!])", r"\\\1", s)
@@ -55,6 +56,8 @@ jobs:
                       out.append(f"`{esc_code(c[1:-1])}`")
                   elif c.startswith("**"):
                       out.append(f"*{esc(c[2:-2])}*")
+                  elif c.startswith("_"):
+                      out.append(f"_{esc(c[1:-1])}_")
                   else:
                       lm = re.match(link, c)
                       out.append(f"[{esc(lm.group(1))}]({esc_url(lm.group(2))})")
