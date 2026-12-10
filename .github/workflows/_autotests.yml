@@ -15,7 +15,19 @@ on:
         type: string
 
 jobs:
+  run-info:
+    name: artifacts run
+    runs-on: ubuntu-latest
+    outputs:
+      started-at: ${{ steps.run.outputs.started-at }}
+      attempt: ${{ github.run_attempt }}
+    steps:
+      # One start time for all messenger jobs, so their artifacts share one <run> folder.
+      - id: run
+        run: echo "started-at=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+
   autotests:
+    needs: run-info
     strategy:
       fail-fast: false
       matrix:
@@ -27,4 +39,6 @@ jobs:
       tests-ref: ${{ inputs.tests-ref }}
       suite: ${{ inputs.autotests }}
       messenger: ${{ matrix.messenger }}
+      run-started-at: ${{ needs.run-info.outputs.started-at }}
+      run-attempt: ${{ needs.run-info.outputs.attempt }}
     secrets: inherit

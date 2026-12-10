@@ -19,6 +19,16 @@ on:
         required: false
         type: string
         default: ""
+      run-started-at:
+        description: UTC start time shared by the messenger jobs, for the S3 artifact <run> folder
+        required: false
+        type: string
+        default: ""
+      run-attempt:
+        description: Workflow run attempt that produced run-started-at
+        required: false
+        type: string
+        default: ""
 
 env:
   IMPULSE_IMAGE: ghcr.io/eslupmi/impulse:${{ inputs.impulse-ref }}
@@ -31,6 +41,11 @@ env:
   API_ID: ${{ secrets.AUTOTESTS_API_ID }}
   API_HASH: ${{ secrets.AUTOTESTS_API_HASH }}
   TELEGRAM_SESSION_BASE64: ${{ secrets.AUTOTESTS_TELEGRAM_SESSION_BASE64 }}
+  AUTOTEST_S3_ENDPOINT: ${{ secrets.AUTOTESTS_S3_ENDPOINT }}
+  AUTOTEST_S3_REGION: ${{ secrets.AUTOTESTS_S3_REGION }}
+  AUTOTEST_S3_BUCKET: ${{ secrets.AUTOTESTS_S3_BUCKET }}
+  AUTOTEST_S3_ACCESS_KEY_ID: ${{ secrets.AUTOTESTS_S3_ACCESS_KEY_ID }}
+  AUTOTEST_S3_SECRET_ACCESS_KEY: ${{ secrets.AUTOTESTS_S3_SECRET_ACCESS_KEY }}
 
 jobs:
   run:
@@ -64,7 +79,21 @@ jobs:
         env:
           SUITE: ${{ inputs.suite }}
           MESSENGER: ${{ inputs.messenger }}
+          IMPULSE_REF: ${{ inputs.impulse-ref }}
+          RUN_STARTED_AT: ${{ inputs.run-started-at }}
+          RUN_ATTEMPT: ${{ inputs.run-attempt }}
         run: |
+          # S3 artifact run folder: <start time>_pr-<N>, or _<impulse ref> without an impulse PR.
+          # "Re-run failed jobs" reuses run-info from the earlier attempt; take a new time then.
+          if [ -n "$RUN_STARTED_AT" ] && [ "$RUN_ATTEMPT" = "$GITHUB_RUN_ATTEMPT" ]; then
+            export AUTOTEST_RUN_STARTED_AT="$RUN_STARTED_AT"
+          else
+            export AUTOTEST_RUN_STARTED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          fi
+          export AUTOTEST_RUN_REF="$IMPULSE_REF"
+          if [[ "$IMPULSE_REF" =~ ^pr-([0-9]+)$ ]]; then
+            export IMPULSE_PR_NUMBER="${BASH_REMATCH[1]}"
+          fi
           if [ "$SUITE" = "autotests" ] && [ "$MESSENGER" = "telegram" ] && [ -n "$TELEGRAM_SESSION_BASE64" ]; then
             echo "$TELEGRAM_SESSION_BASE64" | base64 -d > session.session
           fi
