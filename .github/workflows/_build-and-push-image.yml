@@ -6,6 +6,9 @@ on:
       runs-on:
         type: string
         default: ubuntu-24.04
+      dockerfile:
+        type: string
+        default: Dockerfile
 
 env:
   REGISTRY: ghcr.io
@@ -14,6 +17,8 @@ env:
 jobs:
   build-and-push-image:
     runs-on: ${{ inputs.runs-on }}
+    env:
+      DOCKERFILE: ${{ inputs.dockerfile }}
     permissions:
       contents: read
       packages: write
@@ -35,6 +40,7 @@ jobs:
       uses: docker/build-push-action@v7
       with:
         context: .
+        file: ${{ env.DOCKERFILE }}
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}

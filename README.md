@@ -68,14 +68,20 @@ Step env:
 
 ### `_build-and-push-image.yml`
 
-Builds the image from the caller repository root and pushes it with tags and labels from `docker/metadata-action`.
+Builds the image from the caller repository root (build context `.`) using `dockerfile` and pushes it with tags and labels from `docker/metadata-action`.
 
-Inputs: `runs-on` only. Required caller permissions: `contents: read`, `packages: write`.
+| Input | Type | Default | Description |
+|-------|------|---------|-------------|
+| `runs-on` | string | `ubuntu-24.04` | Runner label |
+| `dockerfile` | string | `Dockerfile` | Path to the Dockerfile relative to the repository root |
+
+Required caller permissions: `contents: read`, `packages: write`.
 
 | Env | Value |
 |-----|-------|
 | `REGISTRY` | `ghcr.io` |
 | `IMAGE_NAME` | `${{ github.repository }}` |
+| `DOCKERFILE` | `${{ inputs.dockerfile }}` (job env) |
 
 Secrets: `GITHUB_TOKEN`.
 
