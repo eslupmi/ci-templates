@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.4
+- `_build-and-push-image.yml`: new `dockerfile` input (default `Dockerfile`), the path to the Dockerfile relative to the caller repository root
+
 ## v1.3
 - `_notify.yml`: `_italic_` text in `CHANGELOG.md` is sent as italic instead of literal `_italic_`; `_` inside words and code stays as is
 
