@@ -75,11 +75,6 @@ Builds the image from the caller repository root (build context `.`) using `dock
 | `runs-on` | string | `ubuntu-24.04` | Runner label |
 | `dockerfile` | string | `Dockerfile` | Path to the Dockerfile relative to the repository root |
 
-```yaml
-    with:
-      dockerfile: docker/Dockerfile.ee
-```
-
 Required caller permissions: `contents: read`, `packages: write`.
 
 | Env | Value |
