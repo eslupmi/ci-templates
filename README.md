@@ -68,12 +68,13 @@ Step env:
 
 ### `_build-and-push-image.yml`
 
-Builds the image from the caller repository root (build context `.`) using `dockerfile` and pushes it with tags and labels from `docker/metadata-action`.
+Builds the image from the caller repository root (build context `.`) using `dockerfile` and pushes it with tags and labels from `docker/metadata-action`. With `delete-untagged`, it then deletes untagged versions of the package `ghcr.io/<owner>/<repository>` older than 15 minutes ([dataaxiom/ghcr-cleanup-action](https://github.com/dataaxiom/ghcr-cleanup-action)); newer ones are kept so that a parallel build is not broken mid-push.
 
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `runs-on` | string | `ubuntu-24.04` | Runner label |
 | `dockerfile` | string | `Dockerfile` | Path to the Dockerfile relative to the repository root |
+| `delete-untagged` | boolean | `false` | Delete untagged versions of the package older than 15 minutes after the push |
 
 Required caller permissions: `contents: read`, `packages: write`.
 

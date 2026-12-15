@@ -9,6 +9,9 @@ on:
       dockerfile:
         type: string
         default: Dockerfile
+      delete-untagged:
+        type: boolean
+        default: false
 
 env:
   REGISTRY: ghcr.io
@@ -44,3 +47,11 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+    - name: Delete untagged images
+      if: inputs.delete-untagged
+      uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f # v1.2.2
+      with:
+        package: ${{ github.event.repository.name }}
+        delete-untagged: true
+        older-than: 15 minutes
+        dry-run: false

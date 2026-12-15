@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.5
+- `_build-and-push-image.yml`: new `delete-untagged` input (default `false`); when `true`, untagged versions of the package older than 15 minutes are deleted after the push
+
 ## v1.4
 - `_build-and-push-image.yml`: new `dockerfile` input (default `Dockerfile`), the path to the Dockerfile relative to the caller repository root
 
