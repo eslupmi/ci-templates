@@ -53,5 +53,4 @@ jobs:
       with:
         package: ${{ github.event.repository.name }}
         delete-untagged: true
-        older-than: 15 minutes
         dry-run: false
