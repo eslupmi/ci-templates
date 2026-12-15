@@ -47,8 +47,24 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+    # Parallel builds of the same repository (e.g. feature.yml and pr.yml on one push)
+    # may delete the same untagged version first: the other run then gets 404.
+    # The retry waits for the other cleanup and reloads the package list, so it only
+    # fails on a real error.
     - name: Delete untagged images
+      id: delete-untagged
       if: inputs.delete-untagged
+      continue-on-error: true
+      uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f # v1.2.2
+      with:
+        package: ${{ github.event.repository.name }}
+        delete-untagged: true
+        dry-run: false
+    - name: Wait for a parallel cleanup to finish
+      if: inputs.delete-untagged && steps.delete-untagged.outcome == 'failure'
+      run: sleep 30
+    - name: Delete untagged images (retry)
+      if: inputs.delete-untagged && steps.delete-untagged.outcome == 'failure'
       uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f # v1.2.2
       with:
         package: ${{ github.event.repository.name }}

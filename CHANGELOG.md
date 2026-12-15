@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.7
+- `_build-and-push-image.yml`: `delete-untagged` retries the deletion once when it fails, so parallel builds of one repository deleting the same untagged version do not fail with 404
+
 ## v1.6
 - `_build-and-push-image.yml`: `delete-untagged` deletes all untagged versions of the package, without the 15-minute age limit
 

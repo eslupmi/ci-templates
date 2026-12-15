@@ -68,7 +68,7 @@ Step env:
 
 ### `_build-and-push-image.yml`
 
-Builds the image from the caller repository root (build context `.`) using `dockerfile` and pushes it with tags and labels from `docker/metadata-action`. With `delete-untagged`, it then deletes untagged versions of the package `ghcr.io/<owner>/<repository>` ([dataaxiom/ghcr-cleanup-action](https://github.com/dataaxiom/ghcr-cleanup-action)), so only tagged versions remain.
+Builds the image from the caller repository root (build context `.`) using `dockerfile` and pushes it with tags and labels from `docker/metadata-action`. With `delete-untagged`, it then deletes untagged versions of the package `ghcr.io/<owner>/<repository>` ([dataaxiom/ghcr-cleanup-action](https://github.com/dataaxiom/ghcr-cleanup-action)), so only tagged versions remain. If the deletion fails (e.g. a parallel build of the same repository has already deleted the version: 404), it is retried once after 30 seconds with a fresh package list.
 
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
