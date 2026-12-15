@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.6
+- `_build-and-push-image.yml`: `delete-untagged` deletes all untagged versions of the package, without the 15-minute age limit
+
 ## v1.5
 - `_build-and-push-image.yml`: new `delete-untagged` input (default `false`); when `true`, untagged versions of the package older than 15 minutes are deleted after the push
 
