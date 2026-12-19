@@ -1,5 +1,8 @@
 # Changelog
 
+## v1.7
+- `_build-and-push-image.yml`: new `image-name` input (default: the caller repository), the GHCR image `<owner>/<name>` to push to; `delete-untagged` cleans up that package
+
 ## v1.6
 - `_build-and-push-image.yml`: `delete-untagged` deletes all untagged versions of the package, without the 15-minute age limit
 

@@ -68,20 +68,21 @@ Step env:
 
 ### `_build-and-push-image.yml`
 
-Builds the image from the caller repository root (build context `.`) using `dockerfile` and pushes it with tags and labels from `docker/metadata-action`. With `delete-untagged`, it then deletes untagged versions of the package `ghcr.io/<owner>/<repository>` ([dataaxiom/ghcr-cleanup-action](https://github.com/dataaxiom/ghcr-cleanup-action)), so only tagged versions remain.
+Builds the image from the caller repository root (build context `.`) using `dockerfile` and pushes it with tags and labels from `docker/metadata-action`. With `delete-untagged`, it then deletes untagged versions of the pushed package ([dataaxiom/ghcr-cleanup-action](https://github.com/dataaxiom/ghcr-cleanup-action)), so only tagged versions remain.
 
 | Input | Type | Default | Description |
 |-------|------|---------|-------------|
 | `runs-on` | string | `ubuntu-24.04` | Runner label |
 | `dockerfile` | string | `Dockerfile` | Path to the Dockerfile relative to the repository root |
 | `delete-untagged` | boolean | `false` | Delete all untagged versions of the package after the push |
+| `image-name` | string | `''` | Image name `<owner>/<name>` in GHCR; empty means `github.repository` |
 
 Required caller permissions: `contents: read`, `packages: write`.
 
 | Env | Value |
 |-----|-------|
 | `REGISTRY` | `ghcr.io` |
-| `IMAGE_NAME` | `${{ github.repository }}` |
+| `IMAGE_NAME` | `${{ inputs.image-name \|\| github.repository }}` |
 | `DOCKERFILE` | `${{ inputs.dockerfile }}` (job env) |
 
 Secrets: `GITHUB_TOKEN`.
