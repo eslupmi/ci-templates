@@ -12,10 +12,13 @@ on:
       delete-untagged:
         type: boolean
         default: false
+      image-name:
+        type: string
+        default: ''
 
 env:
   REGISTRY: ghcr.io
-  IMAGE_NAME: ${{ github.repository }}
+  IMAGE_NAME: ${{ inputs.image-name || github.repository }}
 
 jobs:
   build-and-push-image:
@@ -47,10 +50,14 @@ jobs:
         push: true
         tags: ${{ steps.meta.outputs.tags }}
         labels: ${{ steps.meta.outputs.labels }}
+    - name: Resolve package name
+      id: package
+      if: inputs.delete-untagged
+      run: echo "name=${IMAGE_NAME#*/}" >> "$GITHUB_OUTPUT"
     - name: Delete untagged images
       if: inputs.delete-untagged
       uses: dataaxiom/ghcr-cleanup-action@d52806a0dc70b430571a37da1fde39733ffd640f # v1.2.2
       with:
-        package: ${{ github.event.repository.name }}
+        package: ${{ steps.package.outputs.name }}
         delete-untagged: true
         dry-run: false
